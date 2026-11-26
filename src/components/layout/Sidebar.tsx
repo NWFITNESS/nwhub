@@ -66,6 +66,7 @@ const I = {
   rota: <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1v4M11 1v4" strokeLinecap="round"/><path d="M6 10.5l1.4 1.4 2.8-2.8" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   popup: <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 1v2M10 1v2" strokeLinecap="round"/><path d="M5 8h6M5 10.5h4" strokeLinecap="round"/></svg>,
   changelog: <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="2" y="1" width="12" height="14" rx="2"/><path d="M5 5h6M5 8h4M5 11h5" strokeLinecap="round"/></svg>,
+  trophy: <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 2h8v4a4 4 0 01-8 0V2z"/><path d="M4 3H2v1a2 2 0 002 2M12 3h2v1a2 2 0 01-2 2" strokeLinecap="round"/><path d="M8 10v2M5.5 14h5M6.5 12h3" strokeLinecap="round"/></svg>,
   chevron: <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.9"><path d="M3 2l3.5 3L3 8" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   close: <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 3l10 10M13 3L3 13" strokeLinecap="round"/></svg>,
   collapse: <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 2L4 6l4 4" strokeLinecap="round" strokeLinejoin="round"/></svg>,
@@ -105,6 +106,7 @@ function buildNav(unreadCount: number): NavSection[] {
         { label: 'Coaches', href: '/coach-rota/coaches' },
         { label: 'Classes & Template', href: '/coach-rota/setup' },
       ]},
+      { key: 'member-of-the-year', label: 'Member of the Year', icon: I.trophy, href: '/member-of-the-year', permKey: 'contacts' },
     ]},
     { label: 'Marketing', items: [
       { key: 'email', label: 'Campaigns', icon: I.email, permKey: 'email_campaigns', sub: [
