@@ -16,6 +16,10 @@ export interface MailchimpSyncResult {
  * Upsert subscribers into a Mailchimp audience (idempotent PUT per member) and
  * apply their tags. Processes in chunks of 10. Never throws — returns counts so
  * callers can fold the result into their own stats without aborting on failure.
+ *
+ * Uses `status_if_new` only (no forced `status`): new contacts are added as
+ * subscribed, but anyone who previously unsubscribed/cleaned is left untouched —
+ * we never silently resubscribe an opt-out.
  */
 export async function syncSubscribersToMailchimp(
   apiKey: string,
@@ -36,7 +40,6 @@ export async function syncSubscribersToMailchimp(
           body: {
             email_address: sub.email,
             status_if_new: 'subscribed',
-            status: 'subscribed',
             merge_fields: {
               FNAME: sub.first_name ?? '',
               LNAME: sub.last_name ?? '',
