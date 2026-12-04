@@ -13,6 +13,29 @@ import { requireAuth } from '@/lib/auth-guard'
 import { rateLimit, getClientIp } from '@/lib/rate-limit'
 import type { MailchimpSettings } from '@/lib/types'
 
+// Mailchimp's generic "not ready to send" detail hides the real reason. Pull the
+// send-checklist and surface the specific failing items so the user knows what to fix.
+async function explainSendFailure(
+  api_key: string,
+  campaignId: string,
+  fallback: string
+): Promise<string> {
+  try {
+    const res = await mc(api_key, `/campaigns/${campaignId}/send-checklist`, { method: 'GET' })
+    if (!res.ok) return fallback
+    const checklist = await res.json()
+    const problems = (checklist.items ?? [])
+      .filter((i: { type: string }) => i.type === 'error' || i.type === 'warning')
+      .map((i: { heading?: string; details?: string }) =>
+        [i.heading, i.details].filter(Boolean).join(': ')
+      )
+      .filter(Boolean)
+    return problems.length ? problems.join(' • ') : fallback
+  } catch {
+    return fallback
+  }
+}
+
 export async function POST(req: NextRequest) {
   const unauth = await requireAuth()
   if (unauth) return unauth
@@ -82,8 +105,9 @@ export async function POST(req: NextRequest) {
     })
     if (!scheduleRes.ok) {
       const err = await scheduleRes.json().catch(() => ({}))
+      const detail = await explainSendFailure(api_key, campaignId, err.detail ?? 'Failed to schedule campaign')
       return NextResponse.json(
-        { error: err.detail ?? 'Failed to schedule campaign', campaign_id: campaignId },
+        { error: detail, campaign_id: campaignId },
         { status: scheduleRes.status }
       )
     }
@@ -91,8 +115,9 @@ export async function POST(req: NextRequest) {
     const sendRes = await mc(api_key, `/campaigns/${campaignId}/actions/send`, { method: 'POST' })
     if (!sendRes.ok) {
       const err = await sendRes.json().catch(() => ({}))
+      const detail = await explainSendFailure(api_key, campaignId, err.detail ?? 'Failed to send campaign')
       return NextResponse.json(
-        { error: err.detail ?? 'Failed to send campaign', campaign_id: campaignId },
+        { error: detail, campaign_id: campaignId },
         { status: sendRes.status }
       )
     }
