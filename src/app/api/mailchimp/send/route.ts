@@ -40,9 +40,12 @@ export async function POST(req: NextRequest) {
   const unauth = await requireAuth()
   if (unauth) return unauth
 
+  // Abuse guard for an authenticated internal admin tool. 5/hr was too tight —
+  // it also counts attempts that Mailchimp later rejects (e.g. send-checklist
+  // failures), which can lock out a legitimate user mid-troubleshooting.
   const ip = getClientIp(req)
-  if (!(await rateLimit(`mailchimp-send:${ip}`, 5, 60 * 60 * 1000))) {
-    return NextResponse.json({ error: 'Too many requests — try again later' }, { status: 429 })
+  if (!(await rateLimit(`mailchimp-send:${ip}`, 20, 60 * 60 * 1000))) {
+    return NextResponse.json({ error: 'Too many requests — try again in a little while' }, { status: 429 })
   }
   const supabase = createAdminClient()
   const { data: settingsData } = await supabase
