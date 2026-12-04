@@ -51,10 +51,14 @@ export async function POST(req: NextRequest) {
 
   let recipients: Record<string, unknown> | null = null
 
-  // 1) Prefer real Mailchimp tags/segments when they already exist in the audience.
+  // 1) Prefer real Mailchimp tags/segments — but ONLY when they actually contain
+  //    members. A segment matched by name that is empty in Mailchimp triggers a
+  //    "your advanced segment is empty" failure at send time, so verify the
+  //    member count here and fall through to the email list when it is zero.
   if (segTags.length > 0) {
     // Look up Mailchimp tag IDs by name (Mailchimp stores tags as static segments)
     const tagIds: number[] = []
+    let tagMemberTotal = 0
     const segRes = await mc(api_key, `/lists/${audience_id}/segments?type=static&count=1000`, { method: 'GET' })
     // A rejected key must not masquerade as "tag not found" — surface it clearly.
     if (!segRes.ok && (segRes.status === 401 || segRes.status === 403)) {
@@ -67,14 +71,17 @@ export async function POST(req: NextRequest) {
     if (segRes.ok) {
       const segData = await segRes.json()
       for (const tagName of segTags) {
-        const match = segData.segments?.find((s: { name: string; id: number }) =>
+        const match = segData.segments?.find((s: { name: string; id: number; member_count?: number }) =>
           s.name.toLowerCase() === tagName.toLowerCase()
         )
-        if (match) tagIds.push(match.id)
+        if (match) { tagIds.push(match.id); tagMemberTotal += match.member_count ?? 0 }
       }
     }
 
-    if (tagIds.length > 0) {
+    // Only use the tag segment(s) when they're non-empty; otherwise fall through
+    // to the explicit email list, which targets the same people and is synced
+    // into the audience below.
+    if (tagIds.length > 0 && tagMemberTotal > 0) {
       recipients = {
         list_id: audience_id,
         segment_opts: {
@@ -88,15 +95,45 @@ export async function POST(req: NextRequest) {
         },
       }
     }
-    // If the tag doesn't exist in Mailchimp yet (e.g. it lives only in our local
-    // subscriber DB and hasn't been synced), don't fail — fall through to the
-    // explicit email list below, which targets the same recipients.
   }
 
   // 2) Fall back to a temporary static segment built from the explicit email list.
-  // This is the only reliable way to target an arbitrary list in Mailchimp
-  // (EmailAddress conditions are capped at ~5).
+  //    Mailchimp only puts an email into a static segment if it is already a
+  //    member of the audience, so first auto-add the selected recipients into the
+  //    audience, then build the segment from them.
   if (!recipients && segmentEmails.length > 0) {
+    // Pull names so merge tags (*|FNAME|*) render for newly-added members.
+    const { data: subRows } = await supabase
+      .from('email_subscribers')
+      .select('email, first_name, last_name')
+      .in('email', segmentEmails)
+    const nameByEmail = new Map<string, { first_name?: string; last_name?: string }>()
+    for (const r of subRows ?? []) {
+      if (r.email) nameByEmail.set(r.email.toLowerCase(), { first_name: r.first_name ?? undefined, last_name: r.last_name ?? undefined })
+    }
+
+    // Batch-upsert members (Mailchimp caps batch list operations at 500 per request).
+    // update_existing leaves already-present contacts intact; contacts that
+    // previously unsubscribed/cleaned are rejected per-row by Mailchimp (expected,
+    // compliant) and simply won't be in the resulting segment.
+    for (let i = 0; i < segmentEmails.length; i += 500) {
+      const chunk = segmentEmails.slice(i, i + 500)
+      const members = chunk.map((email) => {
+        const n = nameByEmail.get(email.toLowerCase())
+        return {
+          email_address: email,
+          status: 'subscribed',
+          ...(n && (n.first_name || n.last_name)
+            ? { merge_fields: { FNAME: n.first_name ?? '', LNAME: n.last_name ?? '' } }
+            : {}),
+        }
+      })
+      await mc(api_key, `/lists/${audience_id}`, {
+        method: 'POST',
+        body: { members, update_existing: true },
+      })
+    }
+
     const campaignTag = `_campaign_${Date.now()}`
     const createSegRes = await mc(api_key, `/lists/${audience_id}/segments`, {
       method: 'POST',
@@ -112,6 +149,14 @@ export async function POST(req: NextRequest) {
     }
 
     const createdSeg = await createSegRes.json()
+    // If none of the selected emails landed in the audience the segment is empty,
+    // and the send would fail with Mailchimp's cryptic error. Surface it clearly.
+    if ((createdSeg.member_count ?? 0) === 0) {
+      return NextResponse.json(
+        { error: `None of the ${segmentEmails.length} selected recipient(s) are reachable in Mailchimp (they may be unsubscribed, cleaned, or not in this audience). Nobody would receive this campaign.` },
+        { status: 400 }
+      )
+    }
     recipients = {
       list_id: audience_id,
       segment_opts: {
@@ -126,13 +171,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 3) Still nothing to target. If tags were requested but neither found in
-  // Mailchimp nor backed by an email list, surface the original error. Only send
-  // to the full audience when the caller explicitly selected "everyone"
-  // (no tags AND no emails) — never silently.
+  // 3) Still nothing to target. If tags were requested but neither found nor
+  //    backed by an email list, surface that. Only send to the full audience when
+  //    the caller explicitly selected "everyone" (no tags AND no emails).
   if (!recipients) {
     if (segTags.length > 0) {
-      return NextResponse.json({ error: `Mailchimp tags not found: ${segTags.join(', ')}` }, { status: 400 })
+      return NextResponse.json({ error: `Mailchimp tags not found or empty: ${segTags.join(', ')}` }, { status: 400 })
     }
     recipients = { list_id: audience_id }
   }
