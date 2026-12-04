@@ -70,6 +70,13 @@ function memoryRateLimit(key: string, limit: number, windowMs: number): boolean 
   return true
 }
 
+function memoryPeek(key: string, limit: number): boolean {
+  const now = Date.now()
+  const entry = store.get(key)
+  if (!entry || now > entry.resetAt) return true
+  return entry.count < limit
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 export async function rateLimit(
   key: string,
@@ -82,6 +89,29 @@ export async function rateLimit(
     return result.success
   }
   return memoryRateLimit(key, limit, windowMs)
+}
+
+/**
+ * Check whether a request would be allowed WITHOUT consuming quota. Pair with
+ * `rateLimit` (which consumes) so that only successful operations count against
+ * the limit: peek up front to reject when already over, then call `rateLimit`
+ * once the operation actually succeeds. Fails open on Redis errors.
+ */
+export async function peekRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<boolean> {
+  const upstash = getUpstash(limit, Math.ceil(windowMs / 1000))
+  if (upstash) {
+    try {
+      const { remaining } = await upstash.getRemaining(key)
+      return remaining > 0
+    } catch {
+      return true
+    }
+  }
+  return memoryPeek(key, limit)
 }
 
 /** Extract a best-effort IP from request headers (works behind Vercel / reverse proxies) */

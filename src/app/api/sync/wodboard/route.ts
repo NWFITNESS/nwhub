@@ -1,6 +1,12 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/auth-guard'
+import { resolveApiKey } from '@/lib/mailchimp'
+import { syncSubscribersToMailchimp } from '@/lib/mailchimp-sync'
+import type { MailchimpSettings } from '@/lib/types'
+
+// Large CSV imports loop over every row plus a Mailchimp push, so allow headroom.
+export const maxDuration = 300
 
 // ---------------------------------------------------------------------------
 // CSV Parser — handles quoted fields and common WodBoard column name variants
@@ -151,7 +157,7 @@ export async function POST(req: NextRequest) {
     (existingContacts ?? []).map((c) => [c.email?.toLowerCase(), c])
   )
 
-  const results = { created: 0, updated: 0, cancelled: 0, errors: 0, log: [] as string[] }
+  const results = { created: 0, updated: 0, cancelled: 0, errors: 0, mailchimp_synced: 0, mailchimp_failed: 0, log: [] as string[] }
 
   for (const member of members) {
     try {
@@ -280,6 +286,40 @@ export async function POST(req: NextRequest) {
     }
   } catch {
     // Don't fail import if subscriber sync fails
+  }
+
+  // Auto-add the imported members to the Mailchimp audience so campaigns can
+  // target them right away. Scoped to just this import's emails, and never
+  // fails the import if Mailchimp is unconfigured or errors.
+  try {
+    const { data: settingsData } = await supabase
+      .from('global_settings')
+      .select('value')
+      .eq('key', 'mailchimp_settings')
+      .single()
+    const settings = (settingsData?.value ?? {}) as Partial<MailchimpSettings>
+    const api_key = resolveApiKey(settings.api_key)
+    const audience_id = settings.audience_id ?? ''
+
+    if (api_key && audience_id) {
+      const importedEmails = new Set(members.map((m) => m.email.toLowerCase()))
+      const { data: allSubs } = await supabase
+        .from('email_subscribers')
+        .select('email, first_name, last_name, tags')
+        .eq('status', 'subscribed')
+      const subsToPush = (allSubs ?? []).filter((s) => s.email && importedEmails.has(s.email.toLowerCase()))
+
+      if (subsToPush.length > 0) {
+        const { synced, failed } = await syncSubscribersToMailchimp(api_key, audience_id, subsToPush)
+        results.mailchimp_synced = synced
+        results.mailchimp_failed = failed
+        results.log.push(`Pushed ${synced} contacts to Mailchimp${failed ? ` (${failed} failed)` : ''}`)
+      }
+    } else {
+      results.log.push('Mailchimp not configured — skipped audience sync')
+    }
+  } catch {
+    // Don't fail import if the Mailchimp push fails
   }
 
   return NextResponse.json(results)

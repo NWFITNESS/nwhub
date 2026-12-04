@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { mc, emailHash, resolveApiKey } from '@/lib/mailchimp'
+import { resolveApiKey } from '@/lib/mailchimp'
+import { syncSubscribersToMailchimp } from '@/lib/mailchimp-sync'
 import type { MailchimpSettings } from '@/lib/types'
 
 export const maxDuration = 120
@@ -134,43 +135,9 @@ export async function POST(req: NextRequest) {
 
   stats.total = allSubs.length
 
-  // Batch sync to Mailchimp in chunks of 10
-  for (let i = 0; i < allSubs.length; i += 10) {
-    const chunk = allSubs.slice(i, i + 10)
-    const results = await Promise.allSettled(
-      chunk.map((sub) => {
-        // Convert tags to Mailchimp tags format
-        const mcTags = (sub.tags ?? []).map((t: string) => ({ name: t, status: 'active' }))
-
-        return mc(api_key, `/lists/${audience_id}/members/${emailHash(sub.email)}`, {
-          method: 'PUT',
-          body: {
-            email_address: sub.email,
-            status_if_new: 'subscribed',
-            status: 'subscribed',
-            merge_fields: {
-              FNAME: sub.first_name ?? '',
-              LNAME: sub.last_name ?? '',
-            },
-          },
-        }).then(async (r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`)
-          // Sync tags separately (Mailchimp tags API is a separate endpoint)
-          if (mcTags.length) {
-            await mc(api_key, `/lists/${audience_id}/members/${emailHash(sub.email)}/tags`, {
-              method: 'POST',
-              body: { tags: mcTags },
-            })
-          }
-          return r
-        })
-      })
-    )
-    for (const r of results) {
-      if (r.status === 'fulfilled') stats.mailchimp_synced++
-      else stats.mailchimp_failed++
-    }
-  }
+  const { synced, failed } = await syncSubscribersToMailchimp(api_key, audience_id, allSubs)
+  stats.mailchimp_synced = synced
+  stats.mailchimp_failed = failed
 
   return NextResponse.json(stats)
 }

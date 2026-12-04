@@ -10,7 +10,7 @@ function normaliseMergeTags(html: string): string {
 import { createAdminClient } from '@/lib/supabase/admin'
 import { mc, resolveApiKey } from '@/lib/mailchimp'
 import { requireAuth } from '@/lib/auth-guard'
-import { rateLimit, getClientIp } from '@/lib/rate-limit'
+import { rateLimit, peekRateLimit, getClientIp } from '@/lib/rate-limit'
 import type { MailchimpSettings } from '@/lib/types'
 
 // Mailchimp's generic "not ready to send" detail hides the real reason. Pull the
@@ -40,11 +40,12 @@ export async function POST(req: NextRequest) {
   const unauth = await requireAuth()
   if (unauth) return unauth
 
-  // Abuse guard for an authenticated internal admin tool. 5/hr was too tight —
-  // it also counts attempts that Mailchimp later rejects (e.g. send-checklist
-  // failures), which can lock out a legitimate user mid-troubleshooting.
+  // Abuse guard for an authenticated internal admin tool: 20 successful sends/hr.
+  // Peek here (no consume) so attempts Mailchimp later rejects — e.g. send-checklist
+  // failures — don't burn quota; we only consume after a successful handoff below.
   const ip = getClientIp(req)
-  if (!(await rateLimit(`mailchimp-send:${ip}`, 20, 60 * 60 * 1000))) {
+  const rlKey = `mailchimp-send:${ip}`
+  if (!(await peekRateLimit(rlKey, 20, 60 * 60 * 1000))) {
     return NextResponse.json({ error: 'Too many requests — try again in a little while' }, { status: 429 })
   }
   const supabase = createAdminClient()
@@ -126,5 +127,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Only now that the campaign actually handed off to Mailchimp do we consume
+  // quota — rejected attempts above returned early and never reach here.
+  await rateLimit(rlKey, 20, 60 * 60 * 1000)
   return NextResponse.json({ success: true, campaign_id: campaignId })
 }
