@@ -32,14 +32,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
       console.error('[layout] staff_profiles query failed:', (e as Error).message)
     }
 
-    // Coaches (rota_coaches, no staff profile) belong in the coach app, not here.
+    // Coaches have their OWN session cookie (see lib/supabase/coach-*). A coach
+    // sitting in the admin cookie is a stale pre-split session — sign it out and
+    // send them to the admin login, rather than bouncing into the coach app
+    // (which would make the admin login unreachable). The coach's independent
+    // sb-coach session is untouched.
     if (!staffProfile) {
       const { data: coach } = await supabase
         .from('rota_coaches')
         .select('id')
         .eq('user_id', user.id)
         .maybeSingle()
-      if (coach) redirect('/coach')
+      if (coach) redirect('/auth/signout?next=/login')
     }
   }
 
