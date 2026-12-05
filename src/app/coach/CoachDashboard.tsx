@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, CalendarPlus, Share2, Download, X, Sun, Moon
 import type { createCoachClient } from '@/lib/supabase/coach-client'
 import {
   formatTime, sessionHours, sessionPay, isWeekendISO, formatHours, formatMoney, fromISODate,
+  mondayOf, weekDates, addDays,
 } from '@/lib/rota'
 import type { RotaSession, RotaClassType, RotaSettings } from '@/lib/rota'
 import { buildICS, downloadText } from '@/lib/coach-export'
@@ -49,6 +50,23 @@ function useCoachMonth(supabase: SB, coachId: string, month: string) {
   return { rows, loading }
 }
 
+// Loads a coach's active sessions over an arbitrary date range [fromISO, toISOExcl).
+// Used for "this week" on Home, which can straddle a month boundary.
+function useCoachRange(supabase: SB, coachId: string, fromISO: string, toISOExcl: string) {
+  const [rows, setRows] = useState<RotaSession[]>([])
+  const [loading, setLoading] = useState(true)
+  const load = useCallback(async () => {
+    setLoading(true)
+    const { data } = await supabase.from('rota_sessions').select('*')
+      .eq('coach_id', coachId).eq('status', 'active')
+      .gte('date', fromISO).lt('date', toISOExcl).order('date').order('start_time')
+    setRows((data as RotaSession[]) ?? [])
+    setLoading(false)
+  }, [supabase, coachId, fromISO, toISOExcl])
+  useEffect(() => { load() }, [load])
+  return { rows, loading }
+}
+
 function summarise(rows: RotaSession[], classMap: Map<string, RotaClassType>, rates: RotaSettings, unpaidCoach = false) {
   let weekday = 0, weekend = 0, hours = 0, pay = 0, wdPay = 0, wePay = 0
   for (const s of rows) {
@@ -76,39 +94,76 @@ export function HomeTab({ supabase, coach, classMap, rates, todayISO, goPay, onS
 }) {
   const month = thisMonth()
   const { rows, loading } = useCoachMonth(supabase, coach.id, month)
-  const today = useMemo(() => rows.filter(s => s.date === todayISO), [rows, todayISO])
-  const upcoming = useMemo(() => rows.filter(s => s.date > todayISO).slice(0, 1)[0], [rows, todayISO])
   const sum = useMemo(() => summarise(rows, classMap, rates, !!coach.unpaid), [rows, classMap, rates, coach.unpaid])
   const [calBusy, setCalBusy] = useState(false)
 
+  // This week (Mon–Sun) is the priority view; today is highlighted within it.
+  const weekStart = useMemo(() => mondayOf(todayISO), [todayISO])
+  const weekEndExcl = useMemo(() => addDays(weekStart, 7), [weekStart])
+  const days = useMemo(() => weekDates(weekStart), [weekStart])
+  const { rows: weekRows, loading: weekLoading } = useCoachRange(supabase, coach.id, weekStart, weekEndExcl)
+  const weekHours = useMemo(() => weekRows.reduce((a, s) => a + sessionHours(s.start_time, s.end_time), 0), [weekRows])
+  const byDay = useMemo(() => {
+    const m = new Map<string, RotaSession[]>()
+    for (const s of weekRows) { const arr = m.get(s.date); if (arr) arr.push(s); else m.set(s.date, [s]) }
+    return m
+  }, [weekRows])
+
   return (
     <div style={{ padding: '2px 16px' }}>
-      {/* Today */}
-      <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: '0.5px', textTransform: 'uppercase', color: '#8296b4', margin: '6px 2px 10px' }}>
-        {fromISODate(todayISO).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+      {/* This week — priority */}
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '6px 2px 10px' }}>
+        <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: '0.5px', textTransform: 'uppercase', color: '#8296b4' }}>This week</div>
+        {!weekLoading && weekRows.length > 0 && (
+          <div style={{ fontSize: 12, color: '#8296b4' }}>{weekRows.length} {weekRows.length === 1 ? 'session' : 'sessions'} · {formatHours(round2(weekHours))}h</div>
+        )}
       </div>
-      {loading ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{[0, 1].map(i => <div key={i} className="cs-skel" style={{ height: 60, borderRadius: 14 }} />)}</div>
-      ) : today.length === 0 ? (
+
+      {weekLoading ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{[0, 1, 2].map(i => <div key={i} className="cs-skel" style={{ height: 60, borderRadius: 14 }} />)}</div>
+      ) : weekRows.length === 0 ? (
         <div style={{ borderRadius: 16, border: '1px dashed rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.02)', padding: '22px 16px', textAlign: 'center' }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#cdd8e8' }}>No sessions today</div>
-          <div style={{ fontSize: 13, color: '#8296b4', marginTop: 3 }}>{upcoming ? `Next: ${fromISODate(upcoming.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}, ${formatTime(upcoming.start_time)}` : 'Enjoy the day off.'}</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: '#cdd8e8' }}>No sessions this week</div>
+          <div style={{ fontSize: 13, color: '#8296b4', marginTop: 3 }}>Head to the Rota tab to claim open sessions.</div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {today.map(s => {
-            const ct = classMap.get(s.class_type_id ?? '')
-            const color = ct?.color ?? '#64748b'
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {days.map(day => {
+            const daySessions = byDay.get(day) ?? []
+            const isToday = day === todayISO
+            // Show every day that has sessions, and always show today so its status is clear.
+            if (daySessions.length === 0 && !isToday) return null
+            const isPast = day < todayISO
             return (
-              <div key={s.id} className="cs-pop" style={{ display: 'flex', alignItems: 'center', gap: 12, borderRadius: 14, border: `1px solid ${color}33`, borderLeft: `4px solid ${color}`, background: `${color}15`, padding: '13px 14px' }}>
-                <div style={{ textAlign: 'center', minWidth: 52 }}>
-                  <div style={{ fontSize: 16, fontWeight: 800, color: '#edf3fb' }}>{formatTime(s.start_time).replace(/(am|pm)/, '')}</div>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: '#8296b4', textTransform: 'uppercase' }}>{formatTime(s.start_time).match(/am|pm/)?.[0]}</div>
+              <div key={day} style={{ opacity: isPast ? 0.55 : 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 2px 7px' }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: isToday ? '#f5d775' : '#cdd8e8' }}>
+                    {fromISODate(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}
+                  </span>
+                  {isToday && <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.5px', color: '#0b0e14', background: '#f5d775', borderRadius: 6, padding: '2px 6px' }}>TODAY</span>}
                 </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 15, fontWeight: 700 }}>{ct?.name ?? 'Class'}</div>
-                  <div style={{ fontSize: 12.5, color: '#9fb0c6' }}>{formatTime(s.start_time)} – {formatTime(s.end_time)}</div>
-                </div>
+                {daySessions.length === 0 ? (
+                  <div style={{ fontSize: 13, color: '#8296b4', padding: '0 2px' }}>No sessions today.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {daySessions.map(s => {
+                      const ct = classMap.get(s.class_type_id ?? '')
+                      const color = ct?.color ?? '#64748b'
+                      return (
+                        <div key={s.id} className="cs-pop" style={{ display: 'flex', alignItems: 'center', gap: 12, borderRadius: 14, border: `1px solid ${color}33`, borderLeft: `4px solid ${color}`, background: `${color}15`, padding: '13px 14px' }}>
+                          <div style={{ textAlign: 'center', minWidth: 52 }}>
+                            <div style={{ fontSize: 16, fontWeight: 800, color: '#edf3fb' }}>{formatTime(s.start_time).replace(/(am|pm)/, '')}</div>
+                            <div style={{ fontSize: 10, fontWeight: 700, color: '#8296b4', textTransform: 'uppercase' }}>{formatTime(s.start_time).match(/am|pm/)?.[0]}</div>
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 15, fontWeight: 700 }}>{ct?.name ?? 'Class'}</div>
+                            <div style={{ fontSize: 12.5, color: '#9fb0c6' }}>{formatTime(s.start_time)} – {formatTime(s.end_time)}</div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             )
           })}
