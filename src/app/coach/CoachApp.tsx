@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Lock, Check, X, ArrowLeftRight, Home, CalendarDays, Wallet } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { createCoachClient } from '@/lib/supabase/coach-client'
 import { DarkSelect } from '@/components/ui/DarkSelect'
 import { CoachSignOut } from './CoachSignOut'
 import { CoachPush } from './CoachPush'
@@ -37,7 +37,7 @@ const fieldStyle: React.CSSProperties = {
 }
 
 export function CoachApp({ coach }: Props) {
-  const supabase = useMemo(() => createClient(), [])
+  const supabase = useMemo(() => createCoachClient(), [])
   const [tab, setTab] = useState<'home' | 'rota' | 'pay'>('home')
   const [shareOpen, setShareOpen] = useState(false)
   const [view, setView] = useState<'month' | 'week'>('month')
@@ -536,7 +536,7 @@ function PickerRow({ label, sub, isCurrent, busy, onClick, avatar }: {
 
 // ── Add session sheet ────────────────────────────────────────────────────────
 function AddSessionSheet({ supabase, coach, classTypes, defaultDate, onClose, onAdded }: {
-  supabase: ReturnType<typeof createClient>; coach: Props['coach']; classTypes: RotaClassType[]; defaultDate: string
+  supabase: ReturnType<typeof createCoachClient>; coach: Props['coach']; classTypes: RotaClassType[]; defaultDate: string
   onClose: () => void; onAdded: () => void
 }) {
   const [date, setDate] = useState(defaultDate)

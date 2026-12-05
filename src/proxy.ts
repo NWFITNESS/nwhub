@@ -1,30 +1,55 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { COACH_COOKIE_NAME, COACH_COOKIE_MAX_AGE } from '@/lib/supabase/coach-cookie'
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
+
+  // Shared cookie handler: the admin and coach Supabase clients each refresh
+  // their OWN (differently-named) session cookie, and we accumulate writes from
+  // both so a single response carries every refreshed cookie — rebuilding the
+  // response per setAll would otherwise drop the other client's cookies.
+  const pending = new Map<string, { name: string; value: string; options: Record<string, unknown> }>()
+  const sharedCookies = {
+    getAll() {
+      return request.cookies.getAll()
+    },
+    setAll(cookiesToSet: { name: string; value: string; options: Record<string, unknown> }[]) {
+      cookiesToSet.forEach(({ name, value, options }) => {
+        request.cookies.set(name, value)
+        pending.set(name, { name, value, options })
+      })
+      supabaseResponse = NextResponse.next({ request })
+      for (const c of pending.values()) supabaseResponse.cookies.set(c.name, c.value, c.options)
+    },
+  }
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookieOptions: { maxAge: 60 * 60 * 24 * 30 },  // ~30-day rolling sessions
-      cookies: {
-        getAll() {
-          return request.cookies.getAll()
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-          supabaseResponse = NextResponse.next({ request })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
-          )
-        },
-      },
+      cookies: sharedCookies,
     }
   )
 
   const { data: { user } } = await supabase.auth.getUser()
+
+  // Keep the independent coach session alive (refresh-token rotation) whenever one
+  // exists — on any route, so it survives even while the admin app is in use.
+  const hasCoachSession = request.cookies.getAll().some((c) => c.name.startsWith(COACH_COOKIE_NAME))
+  if (hasCoachSession) {
+    const coachSupabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        cookieOptions: { name: COACH_COOKIE_NAME, maxAge: COACH_COOKIE_MAX_AGE },
+        cookies: sharedCookies,
+      }
+    )
+    await coachSupabase.auth.getUser()
+  }
+
   const { pathname } = request.nextUrl
   const isLoginPage = pathname === '/login'
 

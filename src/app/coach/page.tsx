@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { createCoachServerClient } from '@/lib/supabase/coach-server'
 import { CoachLogin } from './CoachLogin'
 import { CoachApp } from './CoachApp'
 import { CoachSignOut } from './CoachSignOut'
@@ -7,7 +7,7 @@ import type { RotaCoach } from '@/lib/rota'
 export const dynamic = 'force-dynamic'
 
 export default async function CoachHome() {
-  const supabase = await createClient()
+  const supabase = await createCoachServerClient()
   const { data: { user } } = await supabase.auth.getUser()
 
   if (!user) return <CoachLogin />

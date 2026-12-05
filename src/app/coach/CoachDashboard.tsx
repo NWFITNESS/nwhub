@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, CalendarPlus, Share2, Download, X, Sun, Moon } from 'lucide-react'
-import type { createClient } from '@/lib/supabase/client'
+import type { createCoachClient } from '@/lib/supabase/coach-client'
 import {
   formatTime, sessionHours, sessionPay, isWeekendISO, formatHours, formatMoney, fromISODate,
 } from '@/lib/rota'
@@ -10,7 +10,7 @@ import type { RotaSession, RotaClassType, RotaSettings } from '@/lib/rota'
 import { buildICS, downloadText } from '@/lib/coach-export'
 import * as htmlToImage from 'html-to-image'
 
-type SB = ReturnType<typeof createClient>
+type SB = ReturnType<typeof createCoachClient>
 interface Coach { id: string; name: string; color: string | null; hourly_rate: number; unpaid?: boolean }
 
 export function thisMonth(): string {

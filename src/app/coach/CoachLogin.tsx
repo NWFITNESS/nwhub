@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Mail } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { createCoachClient } from '@/lib/supabase/coach-client'
 
 export function CoachLogin() {
   const [email, setEmail] = useState('')
@@ -13,7 +13,7 @@ export function CoachLogin() {
   async function sendLink(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true); setErr(null)
-    const supabase = createClient()
+    const supabase = createCoachClient()
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
       options: {

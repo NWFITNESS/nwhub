@@ -1,11 +1,11 @@
 'use client'
 
 import { LogOut } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { createCoachClient } from '@/lib/supabase/coach-client'
 
 export function CoachSignOut({ compact }: { compact?: boolean }) {
   async function signOut() {
-    const supabase = createClient()
+    const supabase = createCoachClient()
     await supabase.auth.signOut()
     window.location.href = '/coach'
   }
