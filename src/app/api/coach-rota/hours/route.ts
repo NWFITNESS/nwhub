@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireRotaAdmin } from '@/lib/rota-server'
-import { sessionHours, payableHours, sessionPay, DEFAULT_RATES } from '@/lib/rota'
+import { sessionHours, payableHours, sessionPay, countsTowardHours, DEFAULT_RATES } from '@/lib/rota'
 import type { RotaSession, RotaCoach, RotaClassType, RotaSettings } from '@/lib/rota'
 
 // GET /api/coach-rota/hours?month=YYYY-MM
@@ -39,12 +39,13 @@ export async function GET(req: NextRequest) {
   const totals = new Map<string, { sessions: number; hours: number; paidHours: number; pay: number }>()
   for (const s of (sessions as RotaSession[] ?? [])) {
     const cur = totals.get(s.coach_id!) ?? { sessions: 0, hours: 0, paidHours: 0, pay: 0 }
-    // An unpaid coach (owner/volunteer) earns £0 even for paid classes; hours still count.
+    // An unpaid coach (owner/volunteer) earns £0 even for paid classes; their hours
+    // still count. But an unpaid CLASS (e.g. CF Kids) counts neither pay nor hours.
+    const classPaid = s.class_type_id ? (paidMap.get(s.class_type_id) ?? true) : true
     const coachUnpaid = coachMap.get(s.coach_id!)?.unpaid ?? false
-    const paid = !coachUnpaid && (s.class_type_id ? (paidMap.get(s.class_type_id) ?? true) : true)
-    const hrs = sessionHours(s.start_time, s.end_time)
+    const paid = !coachUnpaid && classPaid
     cur.sessions += 1
-    cur.hours += hrs
+    if (countsTowardHours(classPaid)) cur.hours += sessionHours(s.start_time, s.end_time)
     if (paid) cur.paidHours += payableHours(s.start_time, s.end_time)
     cur.pay += sessionPay(s, paid, rates)
     totals.set(s.coach_id!, cur)

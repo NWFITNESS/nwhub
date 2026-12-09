@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, CalendarPlus, Share2, Download, X, Sun, Moon } from 'lucide-react'
 import type { createCoachClient } from '@/lib/supabase/coach-client'
 import {
-  formatTime, sessionHours, sessionPay, isWeekendISO, formatHours, formatMoney, fromISODate,
+  formatTime, sessionHours, sessionPay, countsTowardHours, isWeekendISO, formatHours, formatMoney, fromISODate,
   mondayOf, weekDates, addDays,
 } from '@/lib/rota'
 import type { RotaSession, RotaClassType, RotaSettings } from '@/lib/rota'
@@ -70,10 +70,12 @@ function useCoachRange(supabase: SB, coachId: string, fromISO: string, toISOExcl
 function summarise(rows: RotaSession[], classMap: Map<string, RotaClassType>, rates: RotaSettings, unpaidCoach = false) {
   let weekday = 0, weekend = 0, hours = 0, pay = 0, wdPay = 0, wePay = 0
   for (const s of rows) {
-    const paid = !unpaidCoach && (s.class_type_id ? (classMap.get(s.class_type_id)?.paid ?? true) : true)
-    const h = sessionHours(s.start_time, s.end_time)
+    const classPaid = s.class_type_id ? (classMap.get(s.class_type_id)?.paid ?? true) : true
+    const paid = !unpaidCoach && classPaid
     const p = sessionPay(s, paid, rates)
-    hours += h; pay += p
+    // Unpaid classes (CF Kids) count neither hours nor pay.
+    if (countsTowardHours(classPaid)) hours += sessionHours(s.start_time, s.end_time)
+    pay += p
     if (isWeekendISO(s.date)) { weekend++; wePay += p } else { weekday++; wdPay += p }
   }
   return { count: rows.length, weekday, weekend, hours, pay, wdPay, wePay }
@@ -102,7 +104,10 @@ export function HomeTab({ supabase, coach, classMap, rates, todayISO, goPay, onS
   const weekEndExcl = useMemo(() => addDays(weekStart, 7), [weekStart])
   const days = useMemo(() => weekDates(weekStart), [weekStart])
   const { rows: weekRows, loading: weekLoading } = useCoachRange(supabase, coach.id, weekStart, weekEndExcl)
-  const weekHours = useMemo(() => weekRows.reduce((a, s) => a + sessionHours(s.start_time, s.end_time), 0), [weekRows])
+  const weekHours = useMemo(() => weekRows.reduce((a, s) => {
+    const classPaid = s.class_type_id ? (classMap.get(s.class_type_id)?.paid ?? true) : true
+    return a + (countsTowardHours(classPaid) ? sessionHours(s.start_time, s.end_time) : 0)
+  }, 0), [weekRows, classMap])
   const byDay = useMemo(() => {
     const m = new Map<string, RotaSession[]>()
     for (const s of weekRows) { const arr = m.get(s.date); if (arr) arr.push(s); else m.set(s.date, [s]) }

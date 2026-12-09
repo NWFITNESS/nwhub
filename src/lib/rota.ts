@@ -127,6 +127,13 @@ export function payableHours(start: string, end: string): number {
   return h > 0 && h < 1 ? 1 : h
 }
 
+/** Whether a session counts toward worked-hours totals. Unpaid classes (e.g.
+ *  CF Kids) are excluded from hours entirely, not just from pay — a £0 class
+ *  contributes neither pay nor hours. Pass the CLASS `paid` flag. */
+export function countsTowardHours(classPaid: boolean): boolean {
+  return classPaid
+}
+
 /** True for Saturday or Sunday. */
 export function isWeekendISO(iso: string): boolean {
   const dow = fromISODate(iso).getDay()
