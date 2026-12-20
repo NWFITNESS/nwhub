@@ -1,15 +1,54 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, League_Spartan, Manrope, Oswald, Roboto_Slab, Rajdhani } from 'next/font/google'
+import localFont from 'next/font/local'
 import './globals.css'
 import 'react-grid-layout/css/styles.css'
 import { ServiceWorkerRegistration } from '@/components/ServiceWorkerRegistration'
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
-const leagueSpartan = League_Spartan({ subsets: ['latin'], variable: '--font-league-spartan', weight: ['400', '500', '600', '700', '800', '900'] })
-const manrope = Manrope({ subsets: ['latin'], variable: '--font-manrope', weight: ['300', '400', '500', '600', '700'] })
-const oswald = Oswald({ subsets: ['latin'], variable: '--font-oswald' })
-const robotoSlab = Roboto_Slab({ subsets: ['latin'], variable: '--font-roboto-slab' })
-const rajdhani = Rajdhani({ subsets: ['latin'], variable: '--font-rajdhani', weight: ['500', '600', '700'] })
+// Fonts are self-hosted (woff2 in ./fonts, sourced from @fontsource) rather than
+// fetched from Google at build time. next/font/google was intermittently failing
+// the production build with "An error occurred in next/font" when Google's font
+// API returned an unexpected response. Self-hosting removes that build-time
+// network dependency entirely. Variable names + weight ranges are unchanged so
+// globals.css and every consumer keep working as before.
+const inter = localFont({
+  src: './fonts/inter-latin-wght-normal.woff2',
+  variable: '--font-inter',
+  weight: '100 900',
+  display: 'swap',
+})
+const leagueSpartan = localFont({
+  src: './fonts/league-spartan-latin-wght-normal.woff2',
+  variable: '--font-league-spartan',
+  weight: '100 900',
+  display: 'swap',
+})
+const manrope = localFont({
+  src: './fonts/manrope-latin-wght-normal.woff2',
+  variable: '--font-manrope',
+  weight: '200 800',
+  display: 'swap',
+})
+const oswald = localFont({
+  src: './fonts/oswald-latin-wght-normal.woff2',
+  variable: '--font-oswald',
+  weight: '200 700',
+  display: 'swap',
+})
+const robotoSlab = localFont({
+  src: './fonts/roboto-slab-latin-wght-normal.woff2',
+  variable: '--font-roboto-slab',
+  weight: '100 900',
+  display: 'swap',
+})
+const rajdhani = localFont({
+  src: [
+    { path: './fonts/rajdhani-latin-500-normal.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/rajdhani-latin-600-normal.woff2', weight: '600', style: 'normal' },
+    { path: './fonts/rajdhani-latin-700-normal.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-rajdhani',
+  display: 'swap',
+})
 
 export const metadata: Metadata = {
   title: 'NWHub',
