@@ -25,6 +25,19 @@ export interface FeedbackSubmission {
   updated_at: string
 }
 
+export interface FeedbackForm {
+  id: string
+  slug: string
+  title: string
+  status: 'open' | 'closed'
+  hero: HeroContent
+  settings: SettingsContent
+  questions: { items: FeedbackQuestion[] }
+  thankyou: ThankyouContent
+  created_at: string
+  updated_at: string
+}
+
 export interface HeroContent {
   kicker?: string
   heading?: string

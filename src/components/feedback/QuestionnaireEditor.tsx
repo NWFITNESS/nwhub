@@ -2,16 +2,11 @@
 
 import { useState, useTransition } from 'react'
 import { ChevronUp, ChevronDown, Trash2, Plus, Check } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { saveFeedbackQuestionnaireAction } from './actions'
-import type {
-  FeedbackQuestion,
-  FeedbackQuestionType,
-  HeroContent,
-  SettingsContent,
-  ThankyouContent,
-} from './types'
+import { saveFeedbackFormAction } from './actions'
+import type { FeedbackForm, FeedbackQuestion, FeedbackQuestionType, HeroContent, ThankyouContent } from './types'
 
 const TYPE_OPTIONS: { value: FeedbackQuestionType; label: string }[] = [
   { value: 'star', label: 'Star rating (1–5)' },
@@ -28,9 +23,7 @@ const inputCls =
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-nw-500" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: 6 }}>
-        {label}
-      </label>
+      <label className="block text-nw-500" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: 6 }}>{label}</label>
       {children}
     </div>
   )
@@ -38,11 +31,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button
-      type="button"
-      onClick={() => onChange(!on)}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${on ? 'bg-[#967705]' : 'bg-white/15'}`}
-    >
+    <button type="button" onClick={() => onChange(!on)} className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${on ? 'bg-[#967705]' : 'bg-white/15'}`}>
       <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : 'translate-x-0.5'}`} />
     </button>
   )
@@ -53,28 +42,22 @@ function newId() {
   return `q_${rnd}`
 }
 
-export function QuestionnaireEditor({
-  initialHero,
-  initialSettings,
-  initialThankyou,
-  initialQuestions,
-}: {
-  initialHero: HeroContent
-  initialSettings: SettingsContent
-  initialThankyou: ThankyouContent
-  initialQuestions: FeedbackQuestion[]
-}) {
-  const [hero, setHero] = useState<HeroContent>(initialHero)
-  const [settings, setSettings] = useState<SettingsContent>({ open: initialSettings.open !== false, closedMessage: initialSettings.closedMessage ?? '' })
-  const [thankyou, setThankyou] = useState<ThankyouContent>(initialThankyou)
-  const [questions, setQuestions] = useState<FeedbackQuestion[]>(initialQuestions)
+export function QuestionnaireEditor({ form }: { form: FeedbackForm }) {
+  const router = useRouter()
+  const [title, setTitle] = useState(form.title)
+  const [hero, setHero] = useState<HeroContent>(form.hero ?? {})
+  const [closedMessage, setClosedMessage] = useState(form.settings?.closedMessage ?? '')
+  const [thankyou, setThankyou] = useState<ThankyouContent>(form.thankyou ?? {})
+  const [questions, setQuestions] = useState<FeedbackQuestion[]>(form.questions?.items ?? [])
   const [pending, startTransition] = useTransition()
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
+  const dirty = () => setSaved(false)
+
   function patchQuestion(i: number, patch: Partial<FeedbackQuestion>) {
     setQuestions((prev) => prev.map((q, idx) => (idx === i ? { ...q, ...patch } : q)))
-    setSaved(false)
+    dirty()
   }
   function move(i: number, dir: -1 | 1) {
     setQuestions((prev) => {
@@ -84,28 +67,30 @@ export function QuestionnaireEditor({
       ;[next[i], next[j]] = [next[j], next[i]]
       return next
     })
-    setSaved(false)
+    dirty()
   }
   function remove(i: number) {
     setQuestions((prev) => prev.filter((_, idx) => idx !== i))
-    setSaved(false)
+    dirty()
   }
   function add() {
     setQuestions((prev) => [...prev, { id: newId(), type: 'star', label: 'New question', required: false, maxStars: 5 }])
-    setSaved(false)
+    dirty()
   }
 
   function save() {
     setError('')
     startTransition(async () => {
       try {
-        await saveFeedbackQuestionnaireAction({
+        await saveFeedbackFormAction(form.id, {
+          title: title.trim() || 'Untitled feedback',
           hero: { ...hero } as Record<string, unknown>,
-          settings: { open: settings.open !== false, closedMessage: settings.closedMessage ?? '' },
-          thankyou: { ...thankyou } as Record<string, unknown>,
+          settings: { closedMessage },
           questions: { items: questions },
+          thankyou: { ...thankyou } as Record<string, unknown>,
         })
         setSaved(true)
+        router.refresh()
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to save')
       }
@@ -114,30 +99,25 @@ export function QuestionnaireEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Intro / hero copy */}
+      {/* Page copy */}
       <Card padding={false}>
         <div style={{ padding: 20 }} className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <p className="text-nw-100" style={{ fontSize: 15, fontWeight: 700 }}>Page copy</p>
-            <div className="flex items-center gap-2">
-              <span className="text-nw-400" style={{ fontSize: 13 }}>Survey {settings.open !== false ? 'open' : 'closed'}</span>
-              <Toggle on={settings.open !== false} onChange={(v) => { setSettings((s) => ({ ...s, open: v })); setSaved(false) }} />
-            </div>
-          </div>
+          <p className="text-nw-100" style={{ fontSize: 15, fontWeight: 700 }}>Page copy</p>
+          <Field label="Internal title (NWHub only)">
+            <input className={inputCls} style={{ padding: '9px 12px' }} value={title} onChange={(e) => { setTitle(e.target.value); dirty() }} />
+          </Field>
           <Field label="Kicker">
-            <input className={inputCls} style={{ padding: '9px 12px' }} value={hero.kicker ?? ''} onChange={(e) => { setHero((h) => ({ ...h, kicker: e.target.value })); setSaved(false) }} />
+            <input className={inputCls} style={{ padding: '9px 12px' }} value={hero.kicker ?? ''} onChange={(e) => { setHero((h) => ({ ...h, kicker: e.target.value })); dirty() }} />
           </Field>
           <Field label="Heading">
-            <input className={inputCls} style={{ padding: '9px 12px' }} value={hero.heading ?? ''} onChange={(e) => { setHero((h) => ({ ...h, heading: e.target.value })); setSaved(false) }} />
+            <input className={inputCls} style={{ padding: '9px 12px' }} value={hero.heading ?? ''} onChange={(e) => { setHero((h) => ({ ...h, heading: e.target.value })); dirty() }} />
           </Field>
           <Field label="Intro subtext">
-            <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={3} value={hero.subtext ?? ''} onChange={(e) => { setHero((h) => ({ ...h, subtext: e.target.value })); setSaved(false) }} />
+            <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={3} value={hero.subtext ?? ''} onChange={(e) => { setHero((h) => ({ ...h, subtext: e.target.value })); dirty() }} />
           </Field>
-          {settings.open === false && (
-            <Field label="Closed message (shown when survey is closed)">
-              <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={2} value={settings.closedMessage ?? ''} onChange={(e) => { setSettings((s) => ({ ...s, closedMessage: e.target.value })); setSaved(false) }} />
-            </Field>
-          )}
+          <Field label="Closed message (shown on the site when this form is toggled off)">
+            <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={2} value={closedMessage} onChange={(e) => { setClosedMessage(e.target.value); dirty() }} />
+          </Field>
         </div>
       </Card>
 
@@ -172,13 +152,7 @@ export function QuestionnaireEditor({
 
               {(q.type === 'single' || q.type === 'multi') && (
                 <Field label="Options (one per line)">
-                  <textarea
-                    className={inputCls + ' resize-none'}
-                    style={{ padding: '9px 12px' }}
-                    rows={4}
-                    value={(q.options ?? []).join('\n')}
-                    onChange={(e) => patchQuestion(i, { options: e.target.value.split('\n').map((o) => o.trim()).filter(Boolean) })}
-                  />
+                  <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={4} value={(q.options ?? []).join('\n')} onChange={(e) => patchQuestion(i, { options: e.target.value.split('\n').map((o) => o.trim()).filter(Boolean) })} />
                 </Field>
               )}
 
@@ -198,11 +172,7 @@ export function QuestionnaireEditor({
           </Card>
         ))}
 
-        <button
-          onClick={add}
-          className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[rgba(255,255,255,0.14)] text-nw-400 hover:text-nw-100 hover:border-[rgba(212,160,23,0.4)] transition-colors"
-          style={{ padding: 14, fontSize: 13, fontWeight: 600 }}
-        >
+        <button onClick={add} className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[rgba(255,255,255,0.14)] text-nw-400 hover:text-nw-100 hover:border-[rgba(212,160,23,0.4)] transition-colors" style={{ padding: 14, fontSize: 13, fontWeight: 600 }}>
           <Plus size={16} /> Add question
         </button>
       </div>
@@ -212,10 +182,10 @@ export function QuestionnaireEditor({
         <div style={{ padding: 20 }} className="flex flex-col gap-4">
           <p className="text-nw-100" style={{ fontSize: 15, fontWeight: 700 }}>Thank-you screen</p>
           <Field label="Heading">
-            <input className={inputCls} style={{ padding: '9px 12px' }} value={thankyou.heading ?? ''} onChange={(e) => { setThankyou((t) => ({ ...t, heading: e.target.value })); setSaved(false) }} />
+            <input className={inputCls} style={{ padding: '9px 12px' }} value={thankyou.heading ?? ''} onChange={(e) => { setThankyou((t) => ({ ...t, heading: e.target.value })); dirty() }} />
           </Field>
           <Field label="Body">
-            <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={3} value={thankyou.body ?? ''} onChange={(e) => { setThankyou((t) => ({ ...t, body: e.target.value })); setSaved(false) }} />
+            <textarea className={inputCls + ' resize-none'} style={{ padding: '9px 12px' }} rows={3} value={thankyou.body ?? ''} onChange={(e) => { setThankyou((t) => ({ ...t, body: e.target.value })); dirty() }} />
           </Field>
         </div>
       </Card>
@@ -224,13 +194,9 @@ export function QuestionnaireEditor({
       <div className="flex items-center justify-end gap-3 sticky bottom-0 bg-nw-900/80 backdrop-blur rounded-xl" style={{ padding: 12 }}>
         {error && <span className="text-red-400" style={{ fontSize: 13 }}>{error}</span>}
         {saved && !pending && (
-          <span className="flex items-center gap-1.5 text-[#22c55e]" style={{ fontSize: 13 }}>
-            <Check size={15} /> Saved &amp; published to the website
-          </span>
+          <span className="flex items-center gap-1.5 text-[#22c55e]" style={{ fontSize: 13 }}><Check size={15} /> Saved &amp; published</span>
         )}
-        <Button variant="primary" size="md" onClick={save} loading={pending}>
-          Save &amp; publish
-        </Button>
+        <Button variant="primary" size="md" onClick={save} loading={pending}>Save &amp; publish</Button>
       </div>
     </div>
   )

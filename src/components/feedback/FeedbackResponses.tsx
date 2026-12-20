@@ -1,0 +1,228 @@
+'use client'
+
+import { useState, useTransition } from 'react'
+import { Download, Star } from 'lucide-react'
+import { format } from 'date-fns'
+import { Card } from '@/components/ui/Card'
+import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
+import { SearchInput } from '@/components/ui/SearchInput'
+import { Button } from '@/components/ui/Button'
+import { updateFeedbackStatusAction } from './actions'
+import type { FeedbackForm, FeedbackQuestion, FeedbackStatus, FeedbackSubmission } from './types'
+
+const STATUS_VARIANT: Record<FeedbackStatus, 'new' | 'read' | 'gold' | 'default'> = {
+  new: 'new',
+  read: 'read',
+  actioned: 'gold',
+  archived: 'default',
+}
+const STATUS_FLOW: FeedbackStatus[] = ['new', 'read', 'actioned', 'archived']
+
+function Stars({ value, max = 5 }: { value: number; max?: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      {Array.from({ length: max }, (_, i) => (
+        <Star key={i} size={14} fill={i < Math.round(value) ? '#C9A70A' : 'none'} stroke={i < Math.round(value) ? '#C9A70A' : 'rgba(255,255,255,0.25)'} />
+      ))}
+    </span>
+  )
+}
+
+export function FeedbackResponses({
+  form,
+  submissions,
+}: {
+  form: FeedbackForm
+  submissions: FeedbackSubmission[]
+}) {
+  const questions = form.questions?.items ?? []
+  const questionById = Object.fromEntries(questions.map((q) => [q.id, q]))
+
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<FeedbackSubmission | null>(null)
+  const [rows, setRows] = useState(submissions)
+  const [pending, startTransition] = useTransition()
+
+  const filtered = rows.filter((r) => {
+    if (!search) return true
+    const q = search.toLowerCase()
+    return (
+      (r.name ?? '').toLowerCase().includes(q) ||
+      (r.email ?? '').toLowerCase().includes(q) ||
+      JSON.stringify(r.answers).toLowerCase().includes(q)
+    )
+  })
+
+  function changeStatus(sub: FeedbackSubmission) {
+    const next = STATUS_FLOW[(STATUS_FLOW.indexOf(sub.status) + 1) % STATUS_FLOW.length]
+    setRows((prev) => prev.map((r) => (r.id === sub.id ? { ...r, status: next } : r)))
+    if (selected?.id === sub.id) setSelected({ ...sub, status: next })
+    startTransition(() => {
+      updateFeedbackStatusAction(sub.id, next).catch(() => {})
+    })
+  }
+
+  function exportCsv() {
+    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`
+    const cols: { header: string; get: (r: FeedbackSubmission) => string }[] = [
+      { header: 'Date', get: (r) => format(new Date(r.created_at), 'yyyy-MM-dd HH:mm') },
+      { header: 'Name', get: (r) => r.name ?? 'Anonymous' },
+      { header: 'Email', get: (r) => r.email ?? '' },
+      { header: 'Overall', get: (r) => (r.overall_rating != null ? String(r.overall_rating) : '') },
+      { header: 'Status', get: (r) => r.status },
+    ]
+    for (const q of questions) {
+      cols.push({
+        header: q.label,
+        get: (r) => {
+          const a = r.answers?.[q.id]
+          if (Array.isArray(a)) return a.join('; ')
+          return a != null ? String(a) : ''
+        },
+      })
+      if (q.allowComment) {
+        cols.push({
+          header: `${q.label} (comment)`,
+          get: (r) => {
+            const c = r.answers?.[`${q.id}__comment`]
+            return typeof c === 'string' ? c : ''
+          },
+        })
+      }
+    }
+    const lines = [cols.map((c) => escape(c.header)).join(',')]
+    for (const r of rows) lines.push(cols.map((c) => escape(String(c.get(r)))).join(','))
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${form.slug}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function renderAnswer(q: FeedbackQuestion, value: number | string | string[] | undefined) {
+    if (value === undefined || value === null || value === '') return <span className="text-nw-500">— no answer</span>
+    if (q.type === 'star' && typeof value === 'number') return <Stars value={value} max={q.maxStars ?? 5} />
+    if (q.type === 'nps' && typeof value === 'number') return <span className="text-nw-100" style={{ fontWeight: 600 }}>{value} / 10</span>
+    if (Array.isArray(value)) {
+      return (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((v) => (
+            <span key={v} className="rounded-full px-2.5 py-0.5" style={{ fontSize: 12, background: 'rgba(212,160,23,0.14)', color: '#d4b24a', border: '1px solid rgba(212,160,23,0.25)' }}>{v}</span>
+          ))}
+        </div>
+      )
+    }
+    return <span className="text-nw-200" style={{ whiteSpace: 'pre-wrap' }}>{String(value)}</span>
+  }
+
+  if (rows.length === 0) {
+    return (
+      <Card>
+        <p className="text-nw-400 text-center" style={{ padding: '40px 0' }}>
+          No responses yet. They&apos;ll appear here as members complete the questionnaire.
+        </p>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch('')} placeholder="Search name, email or answers…" className="flex-1 min-w-[200px]" />
+        <Button variant="secondary" size="sm" onClick={exportCsv}><Download size={14} /> Export CSV</Button>
+      </div>
+
+      {/* Mobile cards */}
+      <div className="md:hidden flex flex-col gap-2">
+        {filtered.map((r) => (
+          <div key={r.id} onClick={() => setSelected(r)} className="rounded-2xl border border-[rgba(255,255,255,0.11)] bg-nw-750 cursor-pointer" style={{ padding: 16 }}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-nw-100" style={{ fontSize: 14, fontWeight: 600 }}>{r.name ?? 'Anonymous'}</p>
+                {r.email && <p className="text-nw-400" style={{ fontSize: 12, marginTop: 2 }}>{r.email}</p>}
+              </div>
+              <Badge variant={STATUS_VARIANT[r.status]}>{r.status}</Badge>
+            </div>
+            <div className="flex items-center justify-between mt-3">
+              {r.overall_rating != null ? <Stars value={r.overall_rating} /> : <span className="text-nw-500" style={{ fontSize: 12 }}>No rating</span>}
+              <span className="text-nw-500" style={{ fontSize: 11 }}>{format(new Date(r.created_at), 'dd MMM yyyy')}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Desktop table */}
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-[rgba(255,255,255,0.11)]">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-white/[0.08] bg-nw-900">
+              {['From', 'Overall', 'Submitted', 'Status', ''].map((h) => (
+                <th key={h} className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[1.2px] text-nw-500">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((r) => (
+              <tr key={r.id} onClick={() => setSelected(r)} className="border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02] transition-colors cursor-pointer">
+                <td className="px-5 py-3.5">
+                  <p className="text-nw-100" style={{ fontWeight: 600 }}>{r.name ?? 'Anonymous'}</p>
+                  {r.email && <p className="text-nw-400" style={{ fontSize: 12 }}>{r.email}</p>}
+                </td>
+                <td className="px-5 py-3.5">{r.overall_rating != null ? <Stars value={r.overall_rating} /> : <span className="text-nw-500">—</span>}</td>
+                <td className="px-5 py-3.5 text-nw-400" style={{ fontSize: 13 }}>{format(new Date(r.created_at), 'dd MMM yyyy, HH:mm')}</td>
+                <td className="px-5 py-3.5">
+                  <button onClick={(e) => { e.stopPropagation(); changeStatus(r) }} title="Click to advance status" className="cursor-pointer">
+                    <Badge variant={STATUS_VARIANT[r.status]}>{r.status}</Badge>
+                  </button>
+                </td>
+                <td className="px-5 py-3.5 text-right text-nw-500" style={{ fontSize: 12 }}>View →</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Detail modal */}
+      <Modal open={!!selected} onClose={() => setSelected(null)} title="Feedback response" width="xl">
+        {selected && (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+              <div>
+                <p className="text-nw-100" style={{ fontSize: 16, fontWeight: 700 }}>{selected.name ?? 'Anonymous'}</p>
+                <p className="text-nw-400" style={{ fontSize: 13 }}>{selected.email ?? 'No email provided'} · {format(new Date(selected.created_at), 'PPpp')}</p>
+              </div>
+              <button onClick={() => changeStatus(selected)} disabled={pending} className="cursor-pointer" title="Click to advance status">
+                <Badge variant={STATUS_VARIANT[selected.status]}>{selected.status}</Badge>
+              </button>
+            </div>
+            <div className="flex flex-col gap-4">
+              {questions.map((q) => {
+                const comment = selected.answers?.[`${q.id}__comment`]
+                return (
+                  <div key={q.id}>
+                    <p className="text-nw-400" style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{q.label}</p>
+                    {renderAnswer(q, selected.answers?.[q.id])}
+                    {typeof comment === 'string' && comment.trim() && (
+                      <p className="text-nw-300 mt-1.5" style={{ fontSize: 13, fontStyle: 'italic', whiteSpace: 'pre-wrap', borderLeft: '2px solid rgba(212,160,23,0.4)', paddingLeft: 10 }}>{comment}</p>
+                    )}
+                  </div>
+                )
+              })}
+              {Object.keys(selected.answers ?? {})
+                .filter((id) => !questionById[id] && !id.endsWith('__comment'))
+                .map((id) => (
+                  <div key={id}>
+                    <p className="text-nw-500" style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{id} (removed question)</p>
+                    <span className="text-nw-300" style={{ whiteSpace: 'pre-wrap' }}>{Array.isArray(selected.answers[id]) ? (selected.answers[id] as string[]).join(', ') : String(selected.answers[id])}</span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}
