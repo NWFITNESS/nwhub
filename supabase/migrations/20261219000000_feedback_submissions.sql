@@ -83,35 +83,40 @@ INSERT INTO page_content (page_slug, section_key, content) VALUES
       "label": "Overall, how would you rate your Northern Warrior experience in 2026?",
       "help": "Your gut feeling about the year as a whole.",
       "required": true,
-      "maxStars": 5
+      "maxStars": 5,
+      "allowComment": true
     },
     {
       "id": "q2_nps",
       "type": "nps",
       "label": "How likely are you to recommend Northern Warrior to a friend or family member?",
       "help": "0 = not at all likely, 10 = extremely likely.",
-      "required": true
+      "required": true,
+      "allowComment": true
     },
     {
       "id": "q3_coaching",
       "type": "star",
       "label": "How would you rate the quality of our coaching?",
       "required": true,
-      "maxStars": 5
+      "maxStars": 5,
+      "allowComment": true
     },
     {
       "id": "q4_facilities",
       "type": "star",
       "label": "How would you rate our facilities and equipment?",
       "required": true,
-      "maxStars": 5
+      "maxStars": 5,
+      "allowComment": true
     },
     {
       "id": "q5_classes",
       "type": "star",
       "label": "How would you rate our class variety and timetable?",
       "required": true,
-      "maxStars": 5
+      "maxStars": 5,
+      "allowComment": true
     },
     {
       "id": "q6_enjoyed",

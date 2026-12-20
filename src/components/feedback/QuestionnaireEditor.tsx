@@ -182,9 +182,17 @@ export function QuestionnaireEditor({
                 </Field>
               )}
 
-              <div className="flex items-center gap-2">
-                <Toggle on={!!q.required} onChange={(v) => patchQuestion(i, { required: v })} />
-                <span className="text-nw-300" style={{ fontSize: 13 }}>Required</span>
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <div className="flex items-center gap-2">
+                  <Toggle on={!!q.required} onChange={(v) => patchQuestion(i, { required: v })} />
+                  <span className="text-nw-300" style={{ fontSize: 13 }}>Required</span>
+                </div>
+                {q.type !== 'text' && q.type !== 'textarea' && (
+                  <div className="flex items-center gap-2">
+                    <Toggle on={!!q.allowComment} onChange={(v) => patchQuestion(i, { allowComment: v })} />
+                    <span className="text-nw-300" style={{ fontSize: 13 }}>Allow optional comment</span>
+                  </div>
+                )}
               </div>
             </div>
           </Card>

@@ -8,6 +8,7 @@ export interface FeedbackQuestion {
   required?: boolean
   options?: string[]
   maxStars?: number
+  allowComment?: boolean
 }
 
 export type FeedbackStatus = 'new' | 'read' | 'actioned' | 'archived'

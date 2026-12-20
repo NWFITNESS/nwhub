@@ -132,27 +132,37 @@ export function FeedbackManager({
   }
 
   function exportCsv() {
-    const headers = ['Date', 'Name', 'Email', 'Overall', 'Status', ...questions.map((q) => q.label)]
     const escape = (v: string) => `"${v.replace(/"/g, '""')}"`
-    const lines = [headers.map(escape).join(',')]
-    for (const r of rows) {
-      const answerCells = questions.map((q) => {
-        const a = r.answers?.[q.id]
-        if (Array.isArray(a)) return a.join('; ')
-        return a != null ? String(a) : ''
+    // Build column defs: meta columns, then per question an answer column (+ a comment column where enabled)
+    const cols: { header: string; get: (r: FeedbackSubmission) => string }[] = [
+      { header: 'Date', get: (r) => format(new Date(r.created_at), 'yyyy-MM-dd HH:mm') },
+      { header: 'Name', get: (r) => r.name ?? 'Anonymous' },
+      { header: 'Email', get: (r) => r.email ?? '' },
+      { header: 'Overall', get: (r) => (r.overall_rating != null ? String(r.overall_rating) : '') },
+      { header: 'Status', get: (r) => r.status },
+    ]
+    for (const q of questions) {
+      cols.push({
+        header: q.label,
+        get: (r) => {
+          const a = r.answers?.[q.id]
+          if (Array.isArray(a)) return a.join('; ')
+          return a != null ? String(a) : ''
+        },
       })
-      lines.push(
-        [
-          format(new Date(r.created_at), 'yyyy-MM-dd HH:mm'),
-          r.name ?? 'Anonymous',
-          r.email ?? '',
-          r.overall_rating != null ? String(r.overall_rating) : '',
-          r.status,
-          ...answerCells,
-        ]
-          .map((v) => escape(String(v)))
-          .join(',')
-      )
+      if (q.allowComment) {
+        cols.push({
+          header: `${q.label} (comment)`,
+          get: (r) => {
+            const c = r.answers?.[`${q.id}__comment`]
+            return typeof c === 'string' ? c : ''
+          },
+        })
+      }
+    }
+    const lines = [cols.map((c) => escape(c.header)).join(',')]
+    for (const r of rows) {
+      lines.push(cols.map((c) => escape(String(c.get(r)))).join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
@@ -387,15 +397,23 @@ export function FeedbackManager({
             </div>
 
             <div className="flex flex-col gap-4">
-              {questions.map((q) => (
-                <div key={q.id}>
-                  <p className="text-nw-400" style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{q.label}</p>
-                  {renderAnswer(q, selected.answers?.[q.id])}
-                </div>
-              ))}
+              {questions.map((q) => {
+                const comment = selected.answers?.[`${q.id}__comment`]
+                return (
+                  <div key={q.id}>
+                    <p className="text-nw-400" style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{q.label}</p>
+                    {renderAnswer(q, selected.answers?.[q.id])}
+                    {typeof comment === 'string' && comment.trim() && (
+                      <p className="text-nw-300 mt-1.5" style={{ fontSize: 13, fontStyle: 'italic', whiteSpace: 'pre-wrap', borderLeft: '2px solid rgba(212,160,23,0.4)', paddingLeft: 10 }}>
+                        {comment}
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
               {/* Any answers whose question no longer exists in the config */}
               {Object.keys(selected.answers ?? {})
-                .filter((id) => !questionById[id])
+                .filter((id) => !questionById[id] && !id.endsWith('__comment'))
                 .map((id) => (
                   <div key={id}>
                     <p className="text-nw-500" style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{id} (removed question)</p>
